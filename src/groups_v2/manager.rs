@@ -42,6 +42,13 @@ pub struct CredentialResponse {
     credentials: Vec<TemporalCredential>,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AccountIdentity {
+    #[serde(default, with = "crate::utils::serde_optional_base64")]
+    auth_credential_salt: Option<Vec<u8>>,
+}
+
 impl CredentialResponse {
     pub fn parse(
         self,
@@ -140,6 +147,7 @@ pub struct GroupsManager<C: CredentialsCache> {
     unidentified_websocket: SignalWebSocket<websocket::Unidentified>,
     credentials_cache: C,
     server_public_params: ServerPublicParams,
+    auth_credential_salt: Option<Vec<u8>>,
 }
 
 impl<C: CredentialsCache> GroupsManager<C> {
@@ -156,6 +164,7 @@ impl<C: CredentialsCache> GroupsManager<C> {
             unidentified_websocket,
             credentials_cache,
             server_public_params,
+            auth_credential_salt: None,
         }
     }
 
@@ -165,6 +174,25 @@ impl<C: CredentialsCache> GroupsManager<C> {
         group_secret_params: GroupSecretParams,
     ) -> Result<HttpAuth, ServiceError> {
         let (today, today_plus_7_days) = current_days_seconds();
+
+        // An account without a phone number has no PNI: the server salts its credential instead.
+        if self.service_ids.pni.is_nil() && self.auth_credential_salt.is_none()
+        {
+            let identity: AccountIdentity = self
+                .identified_push_service
+                .request(
+                    Method::GET,
+                    Endpoint::service("/v1/accounts/whoami"),
+                    HttpAuthOverride::NoOverride,
+                )?
+                .send()
+                .await?
+                .service_error_for_status()
+                .await?
+                .json()
+                .await?;
+            self.auth_credential_salt = identity.auth_credential_salt;
+        }
 
         let auth_credential_response = if let Some(auth_credential_response) =
             self.credentials_cache.get(&today)?
@@ -214,13 +242,23 @@ impl<C: CredentialsCache> GroupsManager<C> {
     ) -> Result<HttpAuth, ServiceError> {
         let redemption_time = zkgroup::Timestamp::from_epoch_seconds(today);
 
+        let (params, aci) =
+            (&self.server_public_params, self.service_ids.aci());
         let auth_credential_bytes =
-            zkgroup::serialize(&credential_response.receive(
-                &self.server_public_params,
-                self.service_ids.aci(),
-                self.service_ids.pni(),
-                redemption_time,
-            )?);
+            zkgroup::serialize(&match &self.auth_credential_salt {
+                Some(salt) => credential_response.receive_without_pni(
+                    params,
+                    aci,
+                    salt,
+                    redemption_time,
+                )?,
+                None => credential_response.receive(
+                    params,
+                    aci,
+                    self.service_ids.pni(),
+                    redemption_time,
+                )?,
+            });
 
         let auth_credential =
             AuthCredentialWithPni::new(&auth_credential_bytes)
