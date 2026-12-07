@@ -6,6 +6,10 @@ use reqwest::StatusCode;
 include!(concat!(env!("OUT_DIR"), "/signalservice.rs"));
 include!(concat!(env!("OUT_DIR"), "/signal.rs"));
 
+pub mod backups {
+    include!(concat!(env!("OUT_DIR"), "/signalbackups.rs"));
+}
+
 impl WebSocketRequestMessage {
     /// Equivalent of
     /// `SignalServiceMessagePipe::isSignalServiceEnvelope(WebSocketMessage)`.

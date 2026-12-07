@@ -16,6 +16,7 @@ pub mod envelope;
 pub mod groups_v2;
 pub mod grpc;
 pub mod master_key;
+pub mod message_backup;
 pub mod messagepipe;
 pub mod models;
 pub mod pre_keys;

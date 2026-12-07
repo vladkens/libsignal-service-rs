@@ -20,4 +20,5 @@ update_proto Signal-Android lib/libsignal-service/src/main/protowire/StickerReso
 update_proto Signal-Android lib/libsignal-service/src/main/protowire/StorageService.proto
 update_proto Signal-Android core/network/src/main/protowire/WebSocketResources.proto
 
+update_proto Signal-Desktop protos/Backups.proto
 update_proto Signal-Desktop protos/DeviceName.proto

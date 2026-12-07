@@ -27,6 +27,7 @@ use super::cipher::ProvisioningCipher;
 pub struct ProvisioningPipe {
     ws: SignalWebSocket<websocket::Unidentified>,
     provisioning_cipher: ProvisioningCipher,
+    link_and_sync: bool,
 }
 
 #[expect(clippy::large_enum_variant)]
@@ -37,14 +38,17 @@ pub enum ProvisioningStep {
 }
 
 impl ProvisioningPipe {
+    /// With `link_and_sync`, the QR code offers to take the message history.
     pub fn from_socket<R: Rng + CryptoRng>(
         ws: SignalWebSocket<websocket::Unidentified>,
+        link_and_sync: bool,
         csprng: &mut R,
     ) -> Self {
         let key_pair = KeyPair::generate(csprng);
         ProvisioningPipe {
             ws,
             provisioning_cipher: ProvisioningCipher::from_key_pair(key_pair),
+            link_and_sync,
         }
     }
 
@@ -111,7 +115,14 @@ impl ProvisioningPipe {
                         ),
                     )
                     // https://github.com/signalapp/Signal-Desktop/blob/main/ts/textsecure/Provisioner.preload.ts
-                    .append_pair("capabilities", "nopni,nopni2");
+                    .append_pair(
+                        "capabilities",
+                        if self.link_and_sync {
+                            "nopni,nopni2,backup5"
+                        } else {
+                            "nopni,nopni2"
+                        },
+                    );
 
                 // acknowledge
                 responder

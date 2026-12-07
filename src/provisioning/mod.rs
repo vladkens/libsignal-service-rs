@@ -174,6 +174,9 @@ pub struct NewDeviceRegistration {
     pub read_receipts: Option<bool>,
 }
 
+/// With `link_and_sync`, the primary device may send an ephemeral backup key
+/// and upload the message history encrypted with it.
+#[allow(clippy::too_many_arguments)]
 pub async fn link_device<
     R: rand::Rng + rand::CryptoRng,
     Aci: PreKeysStore,
@@ -185,6 +188,7 @@ pub async fn link_device<
     mut push_service: PushService,
     password: &str,
     device_name: &str,
+    link_and_sync: bool,
     mut tx: Sender<SecondaryDeviceProvisioning>,
 ) -> Result<(), ProvisioningError> {
     // open a websocket without authentication, to receive a tsurl://
@@ -199,7 +203,8 @@ pub async fn link_device<
 
     let registration_id = generate_registration_id(csprng);
 
-    let provisioning_pipe = ProvisioningPipe::from_socket(ws, csprng);
+    let provisioning_pipe =
+        ProvisioningPipe::from_socket(ws, link_and_sync, csprng);
     let provision_stream = provisioning_pipe.stream();
     pin_mut!(provision_stream);
 

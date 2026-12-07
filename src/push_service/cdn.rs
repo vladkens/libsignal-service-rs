@@ -99,6 +99,19 @@ impl PushService {
         self.get_from_cdn(ptr.cdn_number(), &path).await
     }
 
+    /// Downloads the message history a primary device uploaded for this one
+    /// (link-and-sync), as `v1/devices/transfer_archive` names it.
+    pub async fn download_transfer_archive(
+        &mut self,
+        cdn: u32,
+        key: &str,
+    ) -> Result<
+        AttachmentDownload<impl futures::io::AsyncRead + Send + Unpin>,
+        ServiceError,
+    > {
+        self.get_from_cdn(cdn, &format!("attachments/{key}")).await
+    }
+
     #[tracing::instrument(skip(self))]
     pub(crate) async fn get_from_cdn(
         &mut self,
