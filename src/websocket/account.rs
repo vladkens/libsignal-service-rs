@@ -137,7 +137,8 @@ pub struct WhoAmIResponse {
     pub aci: Uuid,
     /// None when the account has no PNI.
     pub pni: Option<Uuid>,
-    pub number: libsignal_core::E164,
+    /// None when the account has no phone number.
+    pub number: Option<libsignal_core::E164>,
     /// Hash of the account's username, if one is set.
     pub username_hash: Option<Vec<u8>>,
     /// Handle (UUID) of the account's username link, if one is set.
@@ -174,7 +175,10 @@ impl SignalWebSocket<websocket::Identified> {
         Ok(WhoAmIResponse {
             aci: uuid_of(IdentityType::Aci)?.ok_or(INVALID)?,
             pni: uuid_of(IdentityType::Pni)?,
-            number: e164.parse().map_err(|_| INVALID)?,
+            number: (!e164.is_empty())
+                .then(|| e164.parse())
+                .transpose()
+                .map_err(|_| INVALID)?,
             username_hash: (!username_hash.is_empty()).then_some(username_hash),
             username_link_handle: (!username_link_handle.is_empty())
                 .then(|| Uuid::from_slice(&username_link_handle))

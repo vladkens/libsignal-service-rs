@@ -57,6 +57,14 @@ impl CredentialResponse {
     }
 }
 
+/// The part of the account check that an account without a phone number needs
+/// for group credentials.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AuthCredentialSalt {
+    auth_credential_salt: Option<String>,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum CredentialsCacheError {
     #[error("failed to read values from cache: {0}")]
@@ -197,12 +205,44 @@ impl<C: CredentialsCache> GroupsManager<C> {
             })?
         };
 
+        let auth_credential_response = auth_credential_response.clone();
+        // Without a phone number there is no PNI: the server issues the
+        // credential for a stand-in derived from the ACI and this salt.
+        let salt = if self.service_ids.pni.is_nil() {
+            Some(self.auth_credential_salt().await?)
+        } else {
+            None
+        };
+
         self.get_authorization_string(
             csprng,
             group_secret_params,
-            auth_credential_response.clone(),
+            auth_credential_response,
             today,
+            salt.as_deref(),
         )
+    }
+
+    async fn auth_credential_salt(&mut self) -> Result<Vec<u8>, ServiceError> {
+        let response: AuthCredentialSalt = self
+            .identified_push_service
+            .request(
+                Method::GET,
+                Endpoint::service("/v1/accounts/whoami"),
+                HttpAuthOverride::NoOverride,
+            )?
+            .send()
+            .await?
+            .service_error_for_status()
+            .await?
+            .json()
+            .await?;
+        let salt = response.auth_credential_salt.ok_or({
+            ServiceError::InvalidFrame {
+                reason: "account without a PNI got no auth credential salt",
+            }
+        })?;
+        Ok(BASE64_RELAXED.decode(salt)?)
     }
 
     fn get_authorization_string<R: Rng + CryptoRng>(
@@ -211,16 +251,25 @@ impl<C: CredentialsCache> GroupsManager<C> {
         group_secret_params: GroupSecretParams,
         credential_response: AuthCredentialWithPniResponse,
         today: u64,
+        salt: Option<&[u8]>,
     ) -> Result<HttpAuth, ServiceError> {
         let redemption_time = zkgroup::Timestamp::from_epoch_seconds(today);
 
-        let auth_credential_bytes =
-            zkgroup::serialize(&credential_response.receive(
+        let auth_credential = match salt {
+            Some(salt) => credential_response.receive_without_pni(
+                &self.server_public_params,
+                self.service_ids.aci(),
+                salt,
+                redemption_time,
+            )?,
+            None => credential_response.receive(
                 &self.server_public_params,
                 self.service_ids.aci(),
                 self.service_ids.pni(),
                 redemption_time,
-            )?);
+            )?,
+        };
+        let auth_credential_bytes = zkgroup::serialize(&auth_credential);
 
         let auth_credential =
             AuthCredentialWithPni::new(&auth_credential_bytes)
